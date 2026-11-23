@@ -126,7 +126,7 @@ jobs:
           test "$(docker run --rm --entrypoint id ${{ env.IMAGE_NAME }}:ci -u)" != "0"
           docker run --rm ${{ env.IMAGE_NAME }}:ci ragkit --help
       - name: Trivy image scan (blocking on fixable HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.IMAGE_NAME }}:ci
           severity: HIGH,CRITICAL
@@ -134,7 +134,7 @@ jobs:
           exit-code: "1"
           vuln-type: os,library
       - name: Trivy IaC scan (Dockerfile, Helm, Terraform)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: config
           scan-ref: .
