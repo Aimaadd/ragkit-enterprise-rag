@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import uuid
 from dataclasses import dataclass, field
@@ -367,9 +368,13 @@ class Backend:
 
 def _vector_params():
     integ = pytest.mark.integration
+    has_qdrant = importlib.util.find_spec("qdrant_client") is not None
     return [
         "memory",
-        "qdrant_local",
+        pytest.param(
+            "qdrant_local",
+            marks=pytest.mark.skipif(not has_qdrant, reason="qdrant-client not installed"),
+        ),
         pytest.param("pgvector", marks=integ),
         pytest.param("qdrant", marks=integ),
         pytest.param("opensearch", marks=integ),
