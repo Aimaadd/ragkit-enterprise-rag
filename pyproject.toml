@@ -42,7 +42,7 @@ litellm = ["litellm>=1.50"]
 microsoft = ["msal>=1.28"]
 google = ["google-auth>=2.30", "requests>=2.32"]
 sql = ["sqlalchemy>=2.0"]
-guardrails = ["presidio-analyzer>=2.2"]
+guardrails = ["presidio-analyzer>=2.2.366"]
 observability = [
   "langfuse>=2.40,<3",
   "opentelemetry-sdk>=1.25",
