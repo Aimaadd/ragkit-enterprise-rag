@@ -38,6 +38,11 @@ LABEL org.opencontainers.image.title="ragkit" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${VCS_REF}"
 
+# Pick up Debian security fixes released after the base image was built.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 ragkit \
     && useradd --system --uid 10001 --gid ragkit --home-dir /app --shell /usr/sbin/nologin ragkit
 
@@ -62,5 +67,5 @@ VOLUME ["/app/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('RAGKIT__API__PORT', '8000'), timeout=3)"]
 
-# Other roles use the same image with another command: `ragkit worker`, `ragkit scheduler`...
+# Other roles use the same image with another command: `ragkit worker`, `ragkit schedule`...
 CMD ["ragkit", "serve"]
