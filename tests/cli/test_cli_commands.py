@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,8 @@ def invoke(runner, cfg, *args, input=None):
 
 
 def test_help_lists_every_command(runner):
-    out = runner.invoke(app, ["--help"]).output
+    # Rich forces colours on CI (GITHUB_ACTIONS), splitting option names with ANSI codes.
+    out = re.sub(r"\x1b\[[0-9;]*m", "", runner.invoke(app, ["--help"]).output)
     for name in ("ingest", "worker", "schedule", "serve", "ask", "search", "upload", "reindex",
                  "connectors", "components", "config", "init", "migrate", "eval",
                  "purge-conversations", "forget-user"):

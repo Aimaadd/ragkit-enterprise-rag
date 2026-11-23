@@ -9,6 +9,7 @@ on:
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
+      - "docker-compose.yml"
       - ".github/workflows/integration.yml"
   schedule:
     - cron: "0 3 * * *"   # nightly
@@ -23,30 +24,9 @@ permissions:
 
 jobs:
   integration:
-    name: Postgres (pgvector) and Redis
+    name: Postgres, Redis, Kafka, OpenSearch, Qdrant
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: rag
-          POSTGRES_PASSWORD: dev
-          POSTGRES_DB: rag
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U rag -d rag"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      redis:
-        image: redis:7
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
     env:
       UV_FROZEN: "1"
       RAGKIT_INTEGRATION: "1"
@@ -54,13 +34,29 @@ jobs:
       RAGKIT_REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v4
+      - name: Start backing services (same compose file as local development)
+        run: |
+          docker compose --profile opensearch --profile qdrant --profile kafka \
+            up -d postgres redis opensearch qdrant redpanda
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
           python-version: "3.12"
-      - name: Install dependencies
-        run: uv sync --extra dev --extra postgres --extra redis --extra s3 --extra parsing --extra observability
-      - name: Enable pgvector
-        run: PGPASSWORD=dev psql -h localhost -U rag -d rag -c 'CREATE EXTENSION IF NOT EXISTS vector;'
+      - name: Install dependencies (same extras as `make install`)
+        run: make install
+      - name: Wait for services
+        run: |
+          for i in $(seq 1 60); do
+            docker compose exec -T postgres pg_isready -U rag -d rag >/dev/null 2>&1 \
+              && curl -sf localhost:9200 >/dev/null \
+              && curl -sf localhost:6333/readyz >/dev/null \
+              && docker compose exec -T redpanda rpk cluster health 2>/dev/null | grep -q 'Healthy:.*true' \
+              && exit 0
+            sleep 5
+          done
+          docker compose ps; exit 1
       - name: Integration tests
         run: uv run pytest -q -m integration
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose logs --tail 100
