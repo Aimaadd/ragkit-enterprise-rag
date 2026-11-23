@@ -50,7 +50,7 @@ observability = [
   "prometheus-client>=0.20",
 ]
 orchestration = ["dagster>=1.8", "dagster-webserver>=1.8"]
-eval = ["ragas>=0.2", "deepeval>=1.0"]
+eval = ["ragas>=0.2", "deepeval>=4.3.4"]
 local = ["ragkit[postgres,parsing,redis,s3]"]
 dev = [
   "pytest>=8.2",
