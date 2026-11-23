@@ -15,7 +15,7 @@ dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",
   "python-multipart>=0.0.9",
-  "pyjwt[crypto]>=2.8",
+  "pyjwt[crypto]>=2.15.1",
   "numpy>=1.26",
 ]
 
