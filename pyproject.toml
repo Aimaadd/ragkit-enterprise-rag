@@ -44,7 +44,7 @@ google = ["google-auth>=2.30", "requests>=2.32"]
 sql = ["sqlalchemy>=2.0"]
 guardrails = ["presidio-analyzer>=2.2"]
 observability = [
-  "langfuse>=2.40,<3",
+  "langfuse>=5.2.0,<6",
   "opentelemetry-sdk>=1.25",
   "opentelemetry-exporter-otlp>=1.25",
   "prometheus-client>=0.20",
