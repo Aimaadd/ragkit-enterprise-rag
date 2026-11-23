@@ -1,0 +1,11 @@
+title: Procédure de remboursement des frais professionnels (v2.0, obsolète)
+version: "2.0"
+status: obsolete
+valid_from: 2022-01-01
+valid_to: 2024-12-31
+owner: Direction Financière
+language: fr
+metadata:
+  domaine: finance
+  procedure: remboursement-frais
+  remplace_par: procedures/remboursement-frais.md

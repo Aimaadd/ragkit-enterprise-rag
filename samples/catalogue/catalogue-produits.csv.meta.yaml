@@ -1,0 +1,7 @@
+title: Catalogue produits Acme Industries
+version: "2025-Q4"
+status: active
+owner: Direction Commerciale
+language: fr
+metadata:
+  domaine: produits

@@ -1,0 +1,236 @@
+# Default values for the ragkit chart. Override with `-f values-prod.yaml`.
+# Secrets are never stored here: reference an existing Secret (`secrets.existingSecret`),
+# e.g. synced from AWS Secrets Manager / Vault by External Secrets Operator.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/your-org/ragkit
+  tag: ""            # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# --- ragkit settings ------------------------------------------------------------------
+# Rendered as-is into the ConfigMap `<release>-config` (key ragkit.yaml) and loaded through
+# RAGKIT_CONFIG. Use ${ENV_VAR} placeholders for anything secret: variables come from the
+# Secret below. See config/ragkit.production.example.yaml for a complete example.
+config:
+  profile: production
+  data_dir: /tmp/ragkit
+  metadata_store:
+    type: postgres
+    options:
+      dsn: "${RAGKIT_PG_DSN}"
+  object_store:
+    type: s3
+    options:
+      bucket: "${RAGKIT_S3_BUCKET}"
+  queue:
+    type: redis_streams
+    options:
+      url: "${RAGKIT_REDIS_URL}"
+  vector_index:
+    type: pgvector
+    options:
+      dsn: "${RAGKIT_PG_DSN}"
+  lexical_index:
+    type: pg_fts
+    options:
+      dsn: "${RAGKIT_PG_DSN}"
+      text_search_config: french
+  observability:
+    log_json: true
+    metrics_enabled: true
+
+secrets:
+  # Name of an existing Secret whose keys become environment variables
+  # (RAGKIT_PG_DSN, RAGKIT_REDIS_URL, OIDC / LLM API keys, LANGFUSE_*...).
+  existingSecret: ""
+  # Optional per-variable references when keys live in several Secrets.
+  extra: []
+  #  - name: OPENAI_API_KEY
+  #    secretName: llm-credentials
+  #    key: openai
+
+env: {}              # plain, non secret variables: {RAGKIT__API__RATE_LIMIT_PER_MINUTE: "60"}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}    # e.g. eks.amazonaws.com/role-arn for S3 access through IRSA
+
+# --- API ------------------------------------------------------------------------------
+api:
+  replicaCount: 2
+  command: ["ragkit", "serve"]
+  port: 8000
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: null
+  pdb:
+    enabled: true
+    minAvailable: 1
+  service:
+    type: ClusterIP
+    port: 80
+    annotations: {}
+  ingress:
+    enabled: false
+    className: ""
+    host: rag.example.com
+    path: /
+    pathType: Prefix
+    tlsSecretName: ""
+    annotations: {}
+    # Optional WAF / rate limiting. Rendered as annotations; pick the block matching your
+    # ingress controller (they are all off by default).
+    waf:
+      enabled: false
+      # ingress-nginx + ModSecurity / OWASP CRS
+      annotations:
+        nginx.ingress.kubernetes.io/enable-modsecurity: "true"
+        nginx.ingress.kubernetes.io/enable-owasp-core-rules: "true"
+    rateLimit:
+      enabled: false
+      # ingress-nginx: requests per second per client IP and burst multiplier
+      annotations:
+        nginx.ingress.kubernetes.io/limit-rps: "10"
+        nginx.ingress.kubernetes.io/limit-burst-multiplier: "3"
+        nginx.ingress.kubernetes.io/proxy-body-size: "1m"
+        nginx.ingress.kubernetes.io/proxy-read-timeout: "120"   # SSE streaming
+        nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  startupProbe: {failureThreshold: 30, periodSeconds: 5}
+  livenessProbe: {periodSeconds: 20, timeoutSeconds: 3}
+  readinessProbe: {periodSeconds: 10, timeoutSeconds: 3}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: true
+
+# --- ingestion workers (consume the `documents` topic) --------------------------------
+worker:
+  enabled: true
+  replicaCount: 2
+  command: ["ragkit", "worker"]
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 3Gi}
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 75
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# --- scheduler: triggers connector syncs. Exactly one replica (no leader election) ----
+scheduler:
+  enabled: true
+  command: ["ragkit", "schedule"]
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# --- maintenance CronJobs (same image, config and secrets as the other workloads) -------
+cronjobs:
+  # GDPR retention: purge conversations older than api.conversation_retention_days. NOT run by the API itself.
+  retention:
+    enabled: true
+    schedule: "30 2 * * *"
+    command: ["ragkit", "purge-conversations"]
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 256Mi}
+  # Scheduled quality gate against the live stack (ragkit_eval_metric is only exported by a long-lived process:
+  # feed the result to your alerting through the report artifact or a Pushgateway).
+  evaluation:
+    enabled: false
+    schedule: "0 6 * * 1"
+    command: ["ragkit", "eval", "--report", "/tmp/eval-report.json"]
+    activeDeadlineSeconds: 7200
+    resources:
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {memory: 1Gi}
+
+# --- optional self-hosted models served by HuggingFace Text Embeddings Inference ------
+# Point the ragkit config at the in-cluster Services (`<release>-reranker`, `<release>-embedder`).
+reranker:
+  enabled: false
+  image: {repository: ghcr.io/huggingface/text-embeddings-inference, tag: "1.5"}   # use the -cpu tag without GPU
+  model: BAAI/bge-reranker-v2-m3
+  replicaCount: 1
+  port: 8080
+  extraArgs: []
+  resources:
+    requests: {cpu: "2", memory: 4Gi}
+    limits: {memory: 8Gi, nvidia.com/gpu: 1}
+  nodeSelector:
+    nvidia.com/gpu.present: "true"
+  tolerations:
+    - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+  modelCache: {size: 20Gi, storageClass: "", existingClaim: ""}   # emptyDir when size is empty
+
+embedder:
+  enabled: false
+  image: {repository: ghcr.io/huggingface/text-embeddings-inference, tag: "1.5"}
+  model: BAAI/bge-m3
+  replicaCount: 1
+  port: 8080
+  extraArgs: []
+  resources:
+    requests: {cpu: "2", memory: 4Gi}
+    limits: {memory: 8Gi, nvidia.com/gpu: 1}
+  nodeSelector:
+    nvidia.com/gpu.present: "true"
+  tolerations:
+    - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+  modelCache: {size: 20Gi, storageClass: "", existingClaim: ""}
+
+# --- hardening ------------------------------------------------------------------------
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: {type: RuntimeDefault}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: [ALL]}
+
+networkPolicy:
+  enabled: true
+  # Namespace / pod selectors allowed to reach the API (typically the ingress controller).
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: ingress-nginx}
+  # Egress destinations. Empty list = allow all egress on the ports below.
+  egressTo: []
+  egressPorts: [443, 5432, 6379, 9092, 9200, 6333, 53]
+  allowPrometheusFrom:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: monitoring}
+
+metrics:
+  serviceMonitor:
+    enabled: false          # needs the Prometheus Operator CRDs
+    interval: 30s
+    labels: {}
+
+# Writable scratch space (the root filesystem is read-only).
+tmpDir:
+  sizeLimit: 1Gi

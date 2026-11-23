@@ -1,0 +1,14 @@
+ragkit {{ .Chart.AppVersion }} deployed as release "{{ .Release.Name }}".
+
+{{- if .Values.api.ingress.enabled }}
+API: https://{{ .Values.api.ingress.host }}{{ .Values.api.ingress.path }}   (health: /healthz, readiness: /readyz)
+{{- else }}
+API (port-forward): kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ragkit.fullname" . }}-api 8000:{{ .Values.api.service.port }}
+{{- end }}
+
+{{- if not .Values.secrets.existingSecret }}
+
+WARNING: secrets.existingSecret is empty. The pods receive no credentials
+(database DSN, LLM keys, OIDC settings); create a Secret and set `secrets.existingSecret`.
+{{- end }}
+

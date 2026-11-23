@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ragkit.fullname" . }}-config
+  labels:
+    {{- include "ragkit.labels" . | nindent 4 }}
+data:
+  ragkit.yaml: |
+    {{- toYaml .Values.config | nindent 4 }}

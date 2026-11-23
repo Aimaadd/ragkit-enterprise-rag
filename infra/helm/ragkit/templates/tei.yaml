@@ -1,0 +1,125 @@
+{{- /* Optional self-hosted reranker / embedder (HuggingFace Text Embeddings Inference). */ -}}
+{{- range $name := list "reranker" "embedder" }}
+{{- $cfg := index $.Values $name }}
+{{- if $cfg.enabled }}
+{{- $full := printf "%s-%s" (include "ragkit.fullname" $) $name }}
+{{- $claim := $cfg.modelCache.existingClaim }}
+{{- if and (not $claim) $cfg.modelCache.size }}
+{{- $claim = printf "%s-cache" $full }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  labels:
+    {{- include "ragkit.labels" $ | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $cfg.modelCache.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $cfg.modelCache.size }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "ragkit.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  replicas: {{ $cfg.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "ragkit.selectorLabels" (dict "ctx" $ "component" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ragkit.selectorLabels" (dict "ctx" $ "component" $name) | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: tei
+          image: "{{ $cfg.image.repository }}:{{ $cfg.image.tag }}"
+          args:
+            - --model-id
+            - {{ $cfg.model | quote }}
+            - --port
+            - {{ $cfg.port | quote }}
+            {{- range $cfg.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - name: HUGGINGFACE_HUB_CACHE
+              value: /data
+          ports:
+            - name: http
+              containerPort: {{ $cfg.port }}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            failureThreshold: 90   # model download on first start
+            periodSeconds: 10
+          resources:
+            {{- toYaml $cfg.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: model-cache
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: model-cache
+          {{- if $claim }}
+          persistentVolumeClaim:
+            claimName: {{ $claim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+      {{- with $cfg.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $cfg.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "ragkit.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  ports:
+    - name: http
+      port: {{ $cfg.port }}
+      targetPort: http
+  selector:
+    {{- include "ragkit.selectorLabels" (dict "ctx" $ "component" $name) | nindent 4 }}
+{{- end }}
+{{- end }}

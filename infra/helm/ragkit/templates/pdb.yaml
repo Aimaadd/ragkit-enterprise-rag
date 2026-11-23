@@ -1,0 +1,13 @@
+{{- if .Values.api.pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "ragkit.fullname" . }}-api
+  labels:
+    {{- include "ragkit.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.api.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "ragkit.selectorLabels" (dict "ctx" . "component" "api") | nindent 6 }}
+{{- end }}

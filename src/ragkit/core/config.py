@@ -75,6 +75,8 @@ class RetrievalConfig(_Base):
     parent_document: bool = False
     lost_in_the_middle: bool = True
     ef_search: int = 100
+    statuses: list[str] = Field(default_factory=lambda: ["active"])
+    context_tokens: int = 6000  # token budget for excerpts in the prompt
 
 
 class GenerationConfig(_Base):
@@ -89,6 +91,9 @@ class GenerationConfig(_Base):
         "Je n'ai pas trouvé d'information fiable à ce sujet dans la documentation."
     )
     verify_faithfulness: bool = False
+    on_missing_citations: Literal["no_answer", "append_sources"] = "no_answer"
+    on_unfaithful: Literal["warn", "no_answer"] = "warn"
+    timeout_seconds: float = 120.0
 
 
 class AuthConfig(_Base):
@@ -115,15 +120,15 @@ class ApiConfig(_Base):
 
 
 class ObservabilityConfig(_Base):
-    tracer: ComponentConfig = _c("noop")
+    tracer: ComponentConfig = _c("metrics")  # span-derived Prometheus metrics; noop disables
     log_level: str = "INFO"
     log_json: bool = False
     metrics_enabled: bool = True
-    otel_endpoint: str | None = None
 
 
 class EvaluationConfig(_Base):
     dataset_path: str = "evaluation/datasets/reference.jsonl"
+    judge_llm: ComponentConfig | None = None  # LLM-as-judge; default rewrite_llm (skipped if extractive)
     thresholds: dict[str, float] = Field(
         default_factory=lambda: {"recall_at_k": 0.85, "faithfulness": 0.90}
     )

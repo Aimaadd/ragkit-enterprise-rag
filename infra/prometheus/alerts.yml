@@ -1,0 +1,178 @@
+# Prometheus alerting rules for ragkit. Metrics are exposed by `GET /metrics`
+# (see src/ragkit/observability/metrics.py). Tune thresholds with your SLOs and budget.
+#
+#   rule_files: [/etc/prometheus/alerts.yml]
+#   promtool check rules infra/prometheus/alerts.yml
+groups:
+  - name: ragkit-availability
+    rules:
+      - alert: RagkitApiDown
+        expr: sum(up{job=~"ragkit.*"}) == 0
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: "No ragkit API instance is being scraped"
+          runbook: "docs/operations.md#degraded-mode"
+
+      - alert: RagkitApiHighErrorRate
+        expr: |
+          sum(rate(ragkit_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(ragkit_http_requests_total[5m])), 0.001) > 0.05
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "More than 5% of API requests fail with 5xx"
+          description: "Current ratio: {{ $value | humanizePercentage }}"
+          runbook: "docs/operations.md#degraded-mode"
+
+  - name: ragkit-latency
+    rules:
+      - alert: RagkitChatLatencyP95High
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(ragkit_chat_duration_seconds_bucket[5m]))) > 8
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Chat p95 latency above 8s (target: answer in 3-6s)"
+          description: "p95 = {{ $value | humanizeDuration }}"
+
+      - alert: RagkitRetrievalLatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum by (le, stage) (
+            rate(ragkit_stage_duration_seconds_bucket{stage=~"retrieve|rerank"}[5m]))) > 2
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Stage {{ $labels.stage }} p95 above 2s"
+          description: "p95 = {{ $value | humanizeDuration }}. Check the reranker / vector index."
+
+      - alert: RagkitGenerationLatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum by (le) (
+            rate(ragkit_stage_duration_seconds_bucket{stage="generate"}[5m]))) > 6
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "LLM generation p95 above 6s"
+          description: "p95 = {{ $value | humanizeDuration }}"
+
+  - name: ragkit-llm
+    rules:
+      - alert: RagkitLlmErrorRateHigh
+        expr: |
+          sum(rate(ragkit_llm_errors_total[5m]))
+            / clamp_min(sum(rate(ragkit_chat_requests_total[5m])), 0.001) > 0.05
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "More than 5% of chat requests hit an LLM error"
+          description: "Check provider status and the fallback chain. Ratio: {{ $value | humanizePercentage }}"
+          runbook: "docs/operations.md#degraded-mode"
+
+      - alert: RagkitLlmBudgetDailyExceeded
+        # Adjust the USD threshold to your daily budget (estimated from the price table).
+        expr: sum(increase(ragkit_llm_cost_usd_total[24h])) > 150
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Estimated LLM spend above $150 over the last 24h"
+          description: "Spend: ${{ $value | humanize }}"
+
+      - alert: RagkitLlmBudgetBurnRate
+        expr: sum(rate(ragkit_llm_cost_usd_total[1h])) * 24 * 30 > 4000
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "At the current rate the monthly LLM bill would exceed $4000"
+
+  - name: ragkit-ingestion
+    rules:
+      - alert: RagkitIngestionFailures
+        expr: |
+          sum by (connector) (increase(ragkit_ingestion_documents_total{outcome="failed"}[1h])) > 10
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Connector {{ $labels.connector }}: {{ $value | humanize }} documents failed in the last hour"
+          description: "Inspect the dead-letter queue: ragkit failures list"
+          runbook: "docs/operations.md#adding-a-connector"
+
+      - alert: RagkitIngestionFailureRatioHigh
+        expr: |
+          sum by (connector) (rate(ragkit_ingestion_documents_total{outcome="failed"}[30m]))
+            / clamp_min(sum by (connector) (rate(ragkit_ingestion_documents_total[30m])), 0.0001) > 0.2
+        for: 30m
+        labels: {severity: critical}
+        annotations:
+          summary: "Connector {{ $labels.connector }}: over 20% of documents fail"
+
+      - alert: RagkitIndexStale
+        expr: time() - ragkit_index_last_sync_timestamp_seconds > 6 * 3600
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Connector {{ $labels.connector }} has not synced successfully for over 6h"
+          description: "Index freshness: {{ $value | humanizeDuration }}. Check the scheduler pod."
+
+  - name: ragkit-quality
+    rules:
+      - alert: RagkitNoAnswerRateHigh
+        expr: |
+          sum(rate(ragkit_chat_requests_total{answered="false"}[1h]))
+            / clamp_min(sum(rate(ragkit_chat_requests_total[1h])), 0.0001) > 0.4
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "Over 40% of questions get \"I don't know\" (corpus gap or retrieval regression)"
+
+      - alert: RagkitNoAnswerRateDrift
+        # no-answer share now vs. the same hour one week ago (needs 7d of history)
+        expr: |
+          (
+            sum(rate(ragkit_chat_requests_total{answered="false"}[3h]))
+              / clamp_min(sum(rate(ragkit_chat_requests_total[3h])), 0.0001)
+          ) > 1.5 * (
+            sum(rate(ragkit_chat_requests_total{answered="false"}[3h] offset 7d))
+              / clamp_min(sum(rate(ragkit_chat_requests_total[3h] offset 7d)), 0.0001)
+          ) and sum(rate(ragkit_chat_requests_total[3h])) > 0.005
+        for: 3h
+        labels: {severity: warning}
+        annotations:
+          summary: "No-answer rate is 50% above last week's level (quality drift)"
+
+      - alert: RagkitNegativeFeedbackHigh
+        expr: |
+          sum(increase(ragkit_feedback_total{score="negative"}[24h]))
+            / clamp_min(sum(increase(ragkit_feedback_total{score=~"negative|positive"}[24h])), 1) > 0.3
+        for: 2h
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 30% of rated answers are thumbs-down over 24h"
+
+      - alert: RagkitObsoleteSourceReports
+        expr: sum(increase(ragkit_feedback_total{kind="obsolete_source"}[24h])) > 5
+        labels: {severity: info}
+        annotations:
+          summary: "Users flagged obsolete sources more than 5 times today (review document statuses)"
+
+      - alert: RagkitEvalQualityDrift
+        # ragkit_eval_metric is published after each offline evaluation run (CronJob / CI)
+        expr: ragkit_eval_metric{metric="recall_at_k"} < 0.8 or ragkit_eval_metric{metric="faithfulness"} < 0.85
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Offline evaluation metric {{ $labels.metric }} dropped to {{ $value }}"
+
+      - alert: RagkitAclLeakDetected
+        expr: ragkit_eval_metric{metric="acl_leak_rate"} > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "ACL leak detected by the evaluation suite (a forbidden document was retrieved or cited)"
+          description: "Treat as a security incident: docs/security.md#acl-design"
+
+      - alert: RagkitGuardrailBlocksSpike
+        expr: sum(rate(ragkit_guardrail_events_total{action="blocked"}[15m])) > 0.2
+        for: 15m
+        labels: {severity: info}
+        annotations:
+          summary: "Guardrails block more than 0.2 requests/s (prompt injection attempt or false positives)"

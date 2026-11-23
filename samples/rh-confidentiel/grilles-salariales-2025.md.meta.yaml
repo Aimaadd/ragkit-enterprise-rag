@@ -1,0 +1,7 @@
+version: "2025"
+status: active
+owner: Direction des Ressources Humaines
+language: fr
+metadata:
+  domaine: rh
+  classification: confidentiel

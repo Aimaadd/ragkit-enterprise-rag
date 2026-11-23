@@ -1,0 +1,18 @@
+# Glossaire de sigles Acme Industries (sigle -> expansion).
+# Fichier caché : ignoré par le connecteur filesystem (exclude **/.*), utilisé par
+# enrichment.glossary_path et par l'expansion de requête.
+NDF: note de frais
+PSSI: politique de sécurité des systèmes d'information
+SIRH: système d'information des ressources humaines (PeopleFlow)
+MFA: authentification multifacteur
+VPN: réseau privé virtuel
+SAV: service après-vente
+COMEX: comité exécutif
+CSE: comité social et économique
+RTT: réduction du temps de travail
+CP: congés payés
+DRH: direction des ressources humaines
+DSI: direction des systèmes d'information
+DAF: direction administrative et financière
+DPO: délégué à la protection des données
+RGPD: règlement général sur la protection des données

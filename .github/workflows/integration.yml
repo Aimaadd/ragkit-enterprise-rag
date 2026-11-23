@@ -1,0 +1,66 @@
+name: Integration
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/integration.yml"
+  schedule:
+    - cron: "0 3 * * *"   # nightly
+  workflow_dispatch:
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: Postgres (pgvector) and Redis
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: rag
+          POSTGRES_PASSWORD: dev
+          POSTGRES_DB: rag
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rag -d rag"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      UV_FROZEN: "1"
+      RAGKIT_INTEGRATION: "1"
+      RAGKIT_PG_DSN: postgresql://rag:dev@localhost:5432/rag
+      RAGKIT_REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync --extra dev --extra postgres --extra redis --extra s3 --extra parsing --extra observability
+      - name: Enable pgvector
+        run: PGPASSWORD=dev psql -h localhost -U rag -d rag -c 'CREATE EXTENSION IF NOT EXISTS vector;'
+      - name: Integration tests
+        run: uv run pytest -q -m integration

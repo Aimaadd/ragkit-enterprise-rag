@@ -43,11 +43,14 @@ llm:
     model: qwen2.5:7b
     api_key: ollama
 
+enrichment:
+  glossary_path: ./samples/.glossary.yaml
+
 retrieval:
   min_rerank_score: null   # set (e.g. 0.25) once a reranker is enabled
 
 observability:
-  tracer: { type: noop }
+  tracer: { type: metrics }   # or langfuse: docker compose --profile langfuse up -d
 
 connectors:
   - name: samples

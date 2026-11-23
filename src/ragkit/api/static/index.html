@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Assistant documentaire</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">◆</span>
+        <span id="brand-name">Assistant documentaire</span>
+      </div>
+      <button class="btn primary block" id="new-chat" type="button">+ Nouvelle conversation</button>
+
+      <nav class="history" aria-label="Historique des conversations">
+        <h2>Historique</h2>
+        <ul id="conversations" class="conv-list"></ul>
+        <p class="muted small hidden" id="no-conversations">Aucune conversation.</p>
+      </nav>
+
+      <section class="panel hidden" id="dev-panel">
+        <h2>Mode développement</h2>
+        <label class="field">Utilisateur
+          <input id="dev-user" type="text" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field">Groupes (séparés par des virgules)
+          <input id="dev-groups" type="text" autocomplete="off" spellcheck="false">
+        </label>
+        <button class="btn block" id="dev-apply" type="button">Appliquer</button>
+      </section>
+
+      <section class="panel hidden" id="token-panel">
+        <h2>Authentification</h2>
+        <label class="field">Jeton d'accès (Bearer)
+          <input id="token-input" type="password" autocomplete="off" spellcheck="false">
+        </label>
+        <button class="btn block" id="token-apply" type="button">Enregistrer</button>
+      </section>
+
+      <section class="panel hidden" id="upload-panel">
+        <h2>Ajouter un document</h2>
+        <input id="upload-file" type="file">
+        <label class="field">ACL (optionnel, séparés par des virgules)
+          <input id="upload-acl" type="text" autocomplete="off" placeholder="public">
+        </label>
+        <button class="btn block" id="upload-send" type="button">Téléverser</button>
+      </section>
+
+      <div class="whoami muted small" id="whoami"></div>
+      <button class="link-btn small" id="erase-data" type="button">Effacer mes conversations</button>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn only-mobile" id="toggle-sidebar" type="button" aria-label="Menu">☰</button>
+        <h1 id="chat-title">Nouvelle conversation</h1>
+      </header>
+
+      <section class="messages" id="messages" aria-live="polite">
+        <div class="empty" id="empty">
+          <h2>Comment puis-je vous aider ?</h2>
+          <p>Posez une question : les réponses s'appuient sur la documentation et citent leurs sources.</p>
+        </div>
+      </section>
+
+      <footer class="composer-wrap">
+        <form class="composer" id="composer">
+          <textarea id="question" rows="1" placeholder="Posez votre question…" aria-label="Votre question"></textarea>
+          <button class="btn primary" id="send" type="submit">Envoyer</button>
+          <button class="btn danger hidden" id="stop" type="button">Arrêter</button>
+        </form>
+        <p class="disclaimer">Les réponses peuvent contenir des erreurs, vérifiez les sources.</p>
+      </footer>
+    </main>
+  </div>
+  <div class="toast hidden" id="toast" role="status"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

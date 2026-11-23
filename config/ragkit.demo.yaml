@@ -15,6 +15,9 @@ lexical_index: { type: memory, options: { persist_path: ./data/demo/lexical.json
 reranker: { type: none }
 llm: { type: extractive }
 
+enrichment:
+  glossary_path: ./samples/.glossary.yaml
+
 retrieval:
   top_k: 5
   min_rerank_score: null   # no reranker in demo -> no score threshold

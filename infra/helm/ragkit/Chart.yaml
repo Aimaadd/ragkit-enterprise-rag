@@ -1,0 +1,8 @@
+apiVersion: v2
+name: ragkit
+description: Enterprise RAG platform (API, ingestion workers, scheduler, optional TEI reranker/embedder)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+keywords: [rag, llm, search]

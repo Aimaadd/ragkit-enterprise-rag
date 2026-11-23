@@ -1,0 +1,14 @@
+LEXIQUE INTERNE ACME INDUSTRIES — sigles courants
+
+COMEX : comité exécutif, instance de direction qui arbitre les budgets.
+CSE : comité social et économique, instance représentative du personnel.
+DAF : direction administrative et financière.
+DRH : direction des ressources humaines.
+DSI : direction des systèmes d'information.
+RTT : réduction du temps de travail, jours de repos acquis par les salariés au forfait de 38h30.
+CP : congés payés, 25 jours ouvrés par an.
+SAV : service après-vente.
+RSE : responsabilité sociétale des entreprises.
+MFA : authentification multifacteur (multi-factor authentication), obligatoire pour la messagerie et le VPN.
+BU : business unit. Acme compte trois BU : Fluides, Motorisation et Automatisme.
+DPO : délégué à la protection des données, point de contact pour le RGPD.

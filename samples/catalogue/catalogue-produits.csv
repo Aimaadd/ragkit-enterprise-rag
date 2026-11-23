@@ -1,0 +1,13 @@
+code,designation,famille,prix_ht_eur,delai_livraison_jours,stock
+PRD-1001,Vanne papillon DN50 inox,Vannes,185.00,5,120
+PRD-1002,Vanne papillon DN80 inox,Vannes,260.00,5,64
+PRD-1010,Capteur de pression 0-10 bar,Instrumentation,342.50,10,48
+PRD-1011,Capteur de température PT100,Instrumentation,129.90,10,210
+PRD-1020,"Moteur asynchrone 2,2 kW",Motorisation,615.00,15,22
+PRD-1021,"Moteur asynchrone 5,5 kW",Motorisation,1090.00,15,9
+PRD-1030,Variateur de fréquence VF-15,Motorisation,870.00,12,31
+PRD-1042,Pompe à engrenages PG-40,Pompes,1280.00,20,14
+PRD-1043,Pompe centrifuge PC-100,Pompes,2350.00,25,6
+PRD-1050,Joint torique nitrile (lot de 100),Consommables,24.90,2,980
+PRD-1051,Filtre à huile haute pression,Consommables,58.00,3,340
+PRD-1060,Automate programmable AP-300,Automatisme,1850.00,18,12

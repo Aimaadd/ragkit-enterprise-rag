@@ -1,0 +1,8 @@
+region                     = "eu-west-3"
+environment                = "prod"
+vpc_id                     = "vpc-0123456789abcdef0"
+private_subnet_ids         = ["subnet-aaa", "subnet-bbb", "subnet-ccc"]
+eks_node_security_group_id = "sg-0123456789abcdef0"
+eks_oidc_provider_arn      = "arn:aws:iam::123456789012:oidc-provider/oidc.eks.eu-west-3.amazonaws.com/id/EXAMPLE"
+raw_bucket_name            = "acme-ragkit-prod-raw"
+# redis_auth_token: export TF_VAR_redis_auth_token=...

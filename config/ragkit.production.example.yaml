@@ -1,0 +1,328 @@
+# Production profile (example). Copy, adapt and mount it as the ragkit config
+# (Helm: `config:` block of values.yaml; Docker: RAGKIT_CONFIG=/etc/ragkit/ragkit.yaml).
+#
+# * Every secret is a ${ENV_VAR} injected from a secret store (Kubernetes Secret synced from
+#   Secrets Manager / Vault). Nothing sensitive belongs in this file.
+# * Placeholders ${VAR:-default} fall back to the default; an unset ${VAR} becomes "".
+# * Any value can be overridden at deploy time: RAGKIT__RETRIEVAL__TOP_K=8
+# * Validate before rollout:  ragkit -c config/ragkit.production.example.yaml config validate
+#   Then gate the release with: ragkit eval --fail-under   (docs/evaluation.md)
+profile: production
+data_dir: /tmp/ragkit            # scratch only: the root filesystem is read-only in the pods
+
+# --------------------------------------------------------------------------- storage
+metadata_store:
+  type: postgres                 # documents, ACL, chunks, conversations, audit (PITR enabled)
+  options:
+    dsn: "${RAGKIT_PG_DSN}"      # postgresql://user:***@host:5432/rag?sslmode=require
+    min_size: 2
+    max_size: 20
+    statement_timeout_ms: 30000
+    pseudonymize_audit: true     # the audit trail stores pseudonymised user ids (GDPR)
+
+object_store:
+  type: s3                       # raw documents; credentials come from IRSA / workload identity
+  options:
+    bucket: "${RAGKIT_S3_BUCKET}"
+    region: "${AWS_REGION:-eu-west-3}"
+    prefix: raw/
+    server_side_encryption: aws:kms
+    kms_key_id: "${RAGKIT_S3_KMS_KEY_ID}"
+
+queue:
+  type: kafka                    # at-least-once, dead-letter topic `ragkit.dead-letter`
+  options:
+    bootstrap_servers: "${KAFKA_BOOTSTRAP_SERVERS}"
+    topic_prefix: "ragkit."
+  # Simpler alternative (a few thousand documents / day):
+  # type: redis_streams
+  # options: { url: "${RAGKIT_REDIS_URL}", stream_prefix: "ragkit:", claim_idle_ms: 60000 }
+
+# --------------------------------------------------------------------------- ingestion
+parser:
+  type: auto
+  options: { prefer_docling: false, ocr: none }   # docling / tesseract need the matching image extras
+chunker:
+  type: structured               # 300-800 tokens, tables and numbered lists kept whole
+  options: { target_tokens: 500, overlap_tokens: 60, min_tokens: 80, max_tokens: 800 }
+
+ingestion:
+  keep_versions: true            # a new version marks the previous one obsolete
+  embed_batch_size: 64
+  concurrency: 8
+  max_attempts: 3
+  dedupe_near_duplicates: true
+
+enrichment:
+  contextual_retrieval: false    # +1 LLM call per chunk: enable only if the evaluation shows a gain
+  hypothetical_questions: 0
+  document_summary: true
+  extract_entities: true
+  glossary_path: /etc/ragkit/glossary.yaml   # mount the business glossary (acronym: expansion)
+  detect_pii: true
+  mask_pii: false
+
+# --------------------------------------------------------------------------- indexing
+embedder:
+  type: openai_compatible        # self-hosted TEI (OpenAI-compatible /v1/embeddings) ...
+  options:
+    base_url: "${EMBEDDINGS_BASE_URL:-http://ragkit-embedder:8080/v1}"
+    model: BAAI/bge-m3
+    dimension: 1024
+    api_key: "${EMBEDDINGS_API_KEY}"
+    batch_size: 64
+    normalize: true
+  # ... or a managed API:
+  # type: openai_compatible
+  # options: { base_url: https://api.openai.com/v1, model: text-embedding-3-large, dimension: 1024,
+  #            send_dimensions: true, api_key: "${OPENAI_API_KEY}" }
+  # type: cohere
+  # options: { model: embed-multilingual-v3.0, api_key: "${COHERE_API_KEY}" }
+
+vector_index:
+  type: opensearch               # k-NN HNSW (m=16, ef_construction=128); one index per embedding model
+  options:
+    url: "${OPENSEARCH_URL}"
+    username: "${OPENSEARCH_USERNAME}"
+    password: "${OPENSEARCH_PASSWORD}"
+    index_prefix: ragkit
+    m: 16
+    ef_construction: 128
+    ef_search: 100
+    shards: 3
+    replicas: 1
+    verify_certs: true
+  # Small/medium corpora, fewer moving parts: PostgreSQL does both
+  # type: pgvector
+  # options: { dsn: "${RAGKIT_PG_DSN}", ef_search: 100 }
+
+lexical_index:
+  type: opensearch               # BM25 with the French analyzer (codes, acronyms, proper nouns)
+  options:
+    url: "${OPENSEARCH_URL}"
+    username: "${OPENSEARCH_USERNAME}"
+    password: "${OPENSEARCH_PASSWORD}"
+    index_name: ragkit_lexical
+    shards: 3
+    replicas: 1
+    verify_certs: true
+  # type: pg_fts
+  # options: { dsn: "${RAGKIT_PG_DSN}", text_search_config: french, unaccent: true }
+
+# --------------------------------------------------------------------------- retrieval
+reranker:
+  type: tei                      # bge-reranker-v2-m3 behind text-embeddings-inference (GPU)
+  options:
+    base_url: "${RERANKER_BASE_URL:-http://ragkit-reranker:8080}"
+    batch_size: 32
+  # type: cross_encoder          # in-process, needs the `ml` extra
+  # options: { model: BAAI/bge-reranker-v2-m3, batch_size: 16 }
+  # type: cohere
+  # options: { api_key: "${COHERE_API_KEY}", model: rerank-multilingual-v3.0 }
+
+retrieval:
+  dense_k: 50
+  lexical_k: 50
+  rrf_k: 60
+  candidates: 50                 # sent to the reranker
+  top_k: 6                       # final context
+  min_rerank_score: 0.25         # below -> "I don't know" instead of a weak answer
+  query_rewrite: true
+  lost_in_the_middle: true
+  statuses: [active]             # obsolete / draft documents are never retrieved
+  context_tokens: 6000
+
+# --------------------------------------------------------------------------- generation
+llm:
+  type: fallback                 # gateway: ordered providers, timeouts, circuit breaker
+  options:
+    timeout: 45
+    failure_threshold: 3
+    cooldown: 30
+    max_tokens_cap: 2048
+    providers:
+      - type: anthropic
+        options:
+          model: claude-sonnet-4-5
+          api_key: "${ANTHROPIC_API_KEY}"
+      - type: openai_compatible  # Mistral (EU hosting) as the fallback provider
+        options:
+          base_url: https://api.mistral.ai/v1
+          model: mistral-large-latest
+          api_key: "${MISTRAL_API_KEY}"
+      # - type: openai_compatible   # last resort: self-hosted open-weights model (vLLM)
+      #   options: { base_url: "http://vllm.ai.svc:8000/v1", model: mistralai/Mistral-Small-24B-Instruct-2501, api_key: "-" }
+
+rewrite_llm:                     # light, cheap model for query rewriting / routing
+  type: anthropic
+  options:
+    model: claude-haiku-4-5
+    api_key: "${ANTHROPIC_API_KEY}"
+    max_tokens: 256
+
+generation:
+  company_name: Acme Industries
+  contact: documentation@acme-industries.example
+  language: fr
+  temperature: 0.1
+  max_tokens: 1024
+  verify_faithfulness: true
+  on_missing_citations: no_answer
+  on_unfaithful: warn
+  timeout_seconds: 90
+
+guardrails:
+  - type: prompt_injection
+    options: { strict: false, context_action: drop }   # also screens retrieved excerpts
+  - type: pii_regex
+    options: { entities: [iban, nir, credit_card, email, phone], redact_input: false, redact_output: true }
+  - type: scope
+    options:
+      allowed_topics: ["procédures internes", "RH", "informatique", "produits", "qualité", "sécurité"]
+      blocked_topics: ["conseil médical personnalisé", "conseil juridique personnalisé", "conseil financier personnalisé"]
+      use_llm: false
+
+# --------------------------------------------------------------------------- API and security
+auth:
+  mode: oidc                     # Microsoft Entra ID (v2.0 endpoints)
+  issuer: "https://login.microsoftonline.com/${AZURE_TENANT_ID}/v2.0"
+  audience: "${OIDC_AUDIENCE}"   # application (client) id or api://<id> of the ragkit app registration
+  jwks_url: "https://login.microsoftonline.com/${AZURE_TENANT_ID}/discovery/v2.0/keys"
+  groups_claim: groups           # Entra emits group object ids; enable "groups" optional claim
+  user_id_claim: oid
+  group_mapping:                 # IdP group object id -> principal stored in document ACLs
+    "00000000-0000-0000-0000-00000000aaa1": group:staff
+    "00000000-0000-0000-0000-00000000aaa2": group:hr
+    "00000000-0000-0000-0000-00000000aaa3": group:engineering
+    "00000000-0000-0000-0000-00000000aaa4": rag-admins
+  admin_groups: [rag-admins]
+
+api:
+  cors_origins: ["https://rag.acme-industries.example"]
+  rate_limit_per_minute: 60
+  max_question_chars: 4000
+  conversation_retention_days: 90   # purged by `ragkit purge-conversations` (CronJob)
+  ui_enabled: true
+
+# --------------------------------------------------------------------------- observability
+observability:
+  tracer:
+    type: langfuse               # per-request trace: question, chunks, prompt, answer, tokens, cost
+    options:
+      public_key: "${LANGFUSE_PUBLIC_KEY}"
+      secret_key: "${LANGFUSE_SECRET_KEY}"
+      host: "${LANGFUSE_HOST:-https://cloud.langfuse.com}"
+      environment: production
+      sample_rate: 1.0           # lower it (0.2) once traffic grows
+  # Langfuse + OpenTelemetry (infra traces to Tempo / Datadog) at the same time:
+  # tracer:
+  #   type: composite
+  #   options:
+  #     tracers:
+  #       - { type: langfuse, options: { public_key: "${LANGFUSE_PUBLIC_KEY}", secret_key: "${LANGFUSE_SECRET_KEY}" } }
+  #       - { type: otel, options: { endpoint: "${OTEL_EXPORTER_OTLP_ENDPOINT}", service_name: ragkit, sample_rate: 0.1 } }
+  log_level: INFO
+  log_json: true
+  metrics_enabled: true          # GET /metrics (Prometheus); cost table: RAGKIT_MODEL_PRICES
+
+evaluation:
+  dataset_path: evaluation/datasets/reference.jsonl
+  thresholds:                    # blocking in CI / before promotion (see docs/evaluation.md)
+    recall_at_k: 0.85
+    hit_rate: 0.90
+    faithfulness: 0.90
+    citation_accuracy: 0.90
+    no_answer_accuracy: 0.80
+    acl_leak_rate: 0             # upper bound, always enforced
+    latency_p95_ms: 8000         # upper bound
+
+# --------------------------------------------------------------------------- connectors
+# Each connector syncs on its `schedule` (interval "15m"/"1h" or cron). ACL of the source
+# is mapped to principals; `default_acl` is the fallback, never "public" for sensitive sources.
+connectors:
+  - name: sharepoint-policies
+    type: sharepoint
+    schedule: "15m"
+    default_acl: ["group:staff"]
+    metadata: { domaine: politiques }
+    options:
+      tenant_id: "${AZURE_TENANT_ID}"
+      client_id: "${SHAREPOINT_CLIENT_ID}"
+      client_secret: "${SHAREPOINT_CLIENT_SECRET}"
+      site_urls: ["https://acme.sharepoint.com/sites/policies"]
+      drive_names: [Documents]
+      include_extensions: [pdf, docx, pptx, xlsx, md, txt]
+      fetch_permissions: true
+      principal_mapping:
+        "00000000-0000-0000-0000-00000000aaa1": group:staff
+        "00000000-0000-0000-0000-00000000aaa2": group:hr
+
+  - name: confluence-wiki
+    type: confluence
+    schedule: "30m"
+    default_acl: ["group:staff"]
+    options:
+      deployment: cloud
+      base_url: https://acme.atlassian.net
+      email: "${CONFLUENCE_EMAIL}"
+      api_token: "${CONFLUENCE_API_TOKEN}"
+      spaces: [IT, QUALITE, PROD]
+      obsolete_labels: [obsolete, archived, deprecated]
+      space_acl: { IT: ["group:staff"], PROD: ["group:engineering"] }
+      fetch_restrictions: true
+
+  - name: gdrive-commercial
+    type: google_drive
+    schedule: "1h"
+    default_acl: ["group:sales"]
+    options:
+      credentials_json: "${GOOGLE_SERVICE_ACCOUNT_JSON}"
+      drive_ids: ["${GDRIVE_SHARED_DRIVE_ID}"]
+      fetch_permissions: true
+      principal_mapping: { "sales@acme-industries.example": "group:sales" }
+
+  - name: jira-support
+    type: jira
+    schedule: "20m"
+    default_acl: ["group:support"]
+    options:
+      base_url: https://acme.atlassian.net
+      email: "${JIRA_EMAIL}"
+      api_token: "${JIRA_API_TOKEN}"
+      projects: [SUP]
+      project_acl: { SUP: ["group:support"] }
+      timezone: Europe/Paris
+
+  - name: servicenow-kb
+    type: servicenow
+    schedule: "0 * * * *"        # cron: every hour
+    default_acl: ["group:staff"]
+    options:
+      instance_url: https://acme.service-now.com
+      username: "${SERVICENOW_USERNAME}"
+      password: "${SERVICENOW_PASSWORD}"
+      tables: [kb_knowledge]
+      knowledge_base_acl: { "Base RH": ["group:hr"] }
+
+  - name: docs-publiques
+    type: web
+    schedule: "0 3 * * *"        # nightly crawl
+    default_acl: ["public"]      # public documentation, readable by everyone
+    options:
+      start_urls: ["https://docs.acme-industries.example/"]
+      sitemap_urls: ["https://docs.acme-industries.example/sitemap.xml"]
+      allowed_domains: ["docs.acme-industries.example"]
+      max_pages: 2000
+      max_depth: 4
+      rate_limit_per_sec: 2
+
+  - name: s3-contrats
+    type: s3
+    schedule: "1h"
+    default_acl: ["group:legal"]
+    options:
+      bucket: "${CONTRACTS_BUCKET}"
+      prefix: contrats/
+      region: "${AWS_REGION:-eu-west-3}"
+      include: ["**/*.pdf", "**/*.docx"]
+      acl_metadata_key: acl

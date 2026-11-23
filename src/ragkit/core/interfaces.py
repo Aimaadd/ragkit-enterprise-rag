@@ -217,6 +217,10 @@ class MetadataStore(Component, ABC):
     async def set_feedback(self, user_id: str, feedback: Feedback) -> None: ...
 
     @abstractmethod
+    async def delete_conversation(self, conversation_id: UUID, user_id: str) -> bool:
+        """Delete one conversation (cascading messages/feedback) if owned by user_id."""
+
+    @abstractmethod
     async def delete_user_data(self, user_id: str) -> int:
         """GDPR erasure: delete conversations/messages of a user. Returns rows deleted."""
 

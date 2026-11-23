@@ -1,0 +1,7 @@
+version: "2.1"
+status: active
+valid_from: 2024-04-01
+owner: Direction des Ressources Humaines
+language: fr
+metadata:
+  domaine: rh

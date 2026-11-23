@@ -1,0 +1,39 @@
+{{- if .Values.api.ingress.enabled }}
+{{- $ing := .Values.api.ingress }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "ragkit.fullname" . }}
+  labels:
+    {{- include "ragkit.labels" . | nindent 4 }}
+  annotations:
+    {{- with $ing.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if $ing.waf.enabled }}
+    {{- toYaml $ing.waf.annotations | nindent 4 }}
+    {{- end }}
+    {{- if $ing.rateLimit.enabled }}
+    {{- toYaml $ing.rateLimit.annotations | nindent 4 }}
+    {{- end }}
+spec:
+  {{- with $ing.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if $ing.tlsSecretName }}
+  tls:
+    - hosts: [{{ $ing.host | quote }}]
+      secretName: {{ $ing.tlsSecretName }}
+  {{- end }}
+  rules:
+    - host: {{ $ing.host | quote }}
+      http:
+        paths:
+          - path: {{ $ing.path }}
+            pathType: {{ $ing.pathType }}
+            backend:
+              service:
+                name: {{ include "ragkit.fullname" . }}-api
+                port:
+                  name: http
+{{- end }}

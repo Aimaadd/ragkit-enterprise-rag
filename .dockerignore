@@ -1,0 +1,37 @@
+# VCS / editor
+.git
+.gitignore
+.github
+.idea
+.vscode
+.DS_Store
+
+# Python artefacts
+.venv
+**/__pycache__
+**/*.py[cod]
+*.egg-info
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov
+dist
+build
+
+# Local state and secrets
+data
+.env
+.env.*
+!.env.example
+*.log
+
+# Not needed in the image
+tests
+docs
+infra
+samples
+evaluation/reports
+node_modules
+docker-compose.yml
+Makefile

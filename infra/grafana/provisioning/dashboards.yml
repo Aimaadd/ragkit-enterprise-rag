@@ -1,0 +1,10 @@
+# Mount next to the dashboard JSON: /etc/grafana/provisioning/dashboards/ragkit.yml
+apiVersion: 1
+providers:
+  - name: ragkit
+    folder: ragkit
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/ragkit
