@@ -1,0 +1,27 @@
+# Zero-infrastructure profile: no Docker, no network, no GPU.
+# Everything in-process (persisted to ./data), hash embeddings, extractive "LLM".
+# Good for trying the platform, tests and CI.  ragkit --config config/ragkit.demo.yaml ...
+profile: demo
+data_dir: ./data/demo
+
+metadata_store: { type: memory, options: { persist_path: ./data/demo/metadata.json } }
+object_store: { type: local, options: { path: ./data/demo/objects } }
+queue: { type: memory }
+parser: { type: auto }
+chunker: { type: structured, options: { target_tokens: 400, overlap_tokens: 50 } }
+embedder: { type: hash, options: { dimension: 384 } }
+vector_index: { type: memory, options: { persist_path: ./data/demo/vectors.npz } }
+lexical_index: { type: memory, options: { persist_path: ./data/demo/lexical.json, language: fr } }
+reranker: { type: none }
+llm: { type: extractive }
+
+retrieval:
+  top_k: 5
+  min_rerank_score: null   # no reranker in demo -> no score threshold
+  query_rewrite: false
+
+connectors:
+  - name: samples
+    type: filesystem
+    options: { path: ./samples, include: ["**/*"] }
+    default_acl: [public]

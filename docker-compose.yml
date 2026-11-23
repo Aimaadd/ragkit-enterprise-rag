@@ -1,0 +1,91 @@
+# Local environment. Core services start by default:
+#   docker compose up -d                      # postgres(pgvector) + redis + minio + ollama
+# Optional backends via profiles:
+#   docker compose --profile opensearch --profile qdrant --profile kafka --profile langfuse up -d
+#   docker compose --profile app up -d        # also run the ragkit API in a container
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: rag
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/docker/postgres-init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: minio12345
+    ports: ["9000:9000", "9001:9001"]
+    volumes: ["miniodata:/data"]
+
+  ollama:
+    image: ollama/ollama
+    ports: ["11434:11434"]
+    volumes: ["ollama:/root/.ollama"]
+
+  opensearch:
+    profiles: ["opensearch"]
+    image: opensearchproject/opensearch:2
+    environment:
+      - discovery.type=single-node
+      - DISABLE_SECURITY_PLUGIN=true
+      - OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g
+    ports: ["9200:9200"]
+
+  qdrant:
+    profiles: ["qdrant"]
+    image: qdrant/qdrant
+    ports: ["6333:6333"]
+    volumes: ["qdrant:/qdrant/storage"]
+
+  redpanda:
+    profiles: ["kafka"]
+    image: redpandadata/redpanda:latest
+    command: >
+      redpanda start --overprovisioned --smp 1 --memory 1G --reserve-memory 0M
+      --node-id 0 --check=false --kafka-addr PLAINTEXT://0.0.0.0:9092
+      --advertise-kafka-addr PLAINTEXT://localhost:9092
+    ports: ["9092:9092"]
+
+  langfuse:
+    profiles: ["langfuse"]
+    image: langfuse/langfuse:2
+    depends_on: { postgres: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgresql://rag:dev@postgres:5432/langfuse
+      NEXTAUTH_SECRET: dev-secret
+      NEXTAUTH_URL: http://localhost:3000
+      SALT: dev-salt
+    ports: ["3000:3000"]
+
+  api:
+    profiles: ["app"]
+    build: .
+    depends_on: { postgres: { condition: service_healthy } }
+    environment:
+      RAGKIT_CONFIG: /app/config/ragkit.local.yaml
+      RAGKIT_PG_DSN: postgresql://rag:dev@postgres:5432/rag
+      RAGKIT_REDIS_URL: redis://redis:6379/0
+      OLLAMA_BASE_URL: http://ollama:11434/v1
+    ports: ["8000:8000"]
+    volumes: ["./samples:/app/samples:ro", "./config:/app/config:ro"]
+
+volumes:
+  pgdata:
+  miniodata:
+  ollama:
+  qdrant:

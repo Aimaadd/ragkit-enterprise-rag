@@ -1,0 +1,56 @@
+# Local profile with real backends: `docker compose up -d` then
+#   docker compose exec ollama ollama pull bge-m3
+#   docker compose exec ollama ollama pull qwen2.5:7b
+profile: local
+data_dir: ./data/local
+
+metadata_store:
+  type: postgres
+  options: { dsn: "${RAGKIT_PG_DSN:-postgresql://rag:dev@localhost:5432/rag}" }
+object_store:
+  type: local
+  options: { path: ./data/local/objects }
+  # S3/MinIO instead:
+  # type: s3
+  # options: { bucket: rag-raw, endpoint_url: http://localhost:9000, access_key: minio, secret_key: minio12345 }
+queue:
+  type: memory
+  # type: redis_streams
+  # options: { url: "${RAGKIT_REDIS_URL:-redis://localhost:6379/0}" }
+parser: { type: auto, options: { prefer_docling: false, ocr: none } }
+chunker: { type: structured, options: { target_tokens: 500, overlap_tokens: 60 } }
+embedder:
+  type: openai_compatible
+  options:
+    base_url: "${OLLAMA_BASE_URL:-http://localhost:11434/v1}"
+    model: bge-m3
+    dimension: 1024
+vector_index:
+  type: pgvector
+  options: { dsn: "${RAGKIT_PG_DSN:-postgresql://rag:dev@localhost:5432/rag}", ef_search: 100 }
+lexical_index:
+  type: pg_fts
+  options: { dsn: "${RAGKIT_PG_DSN:-postgresql://rag:dev@localhost:5432/rag}", text_search_config: french }
+reranker:
+  type: none
+  # Self-hosted cross-encoder (uv sync --extra ml):
+  # type: cross_encoder
+  # options: { model: BAAI/bge-reranker-v2-m3 }
+llm:
+  type: openai_compatible
+  options:
+    base_url: "${OLLAMA_BASE_URL:-http://localhost:11434/v1}"
+    model: qwen2.5:7b
+    api_key: ollama
+
+retrieval:
+  min_rerank_score: null   # set (e.g. 0.25) once a reranker is enabled
+
+observability:
+  tracer: { type: noop }
+
+connectors:
+  - name: samples
+    type: filesystem
+    options: { path: ./samples }
+    default_acl: [public]

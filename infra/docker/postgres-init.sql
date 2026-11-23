@@ -1,0 +1,3 @@
+CREATE DATABASE langfuse;
+\c rag
+CREATE EXTENSION IF NOT EXISTS vector;
