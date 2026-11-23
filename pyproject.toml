@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-postgres = ["psycopg[binary,pool]>=3.2", "pgvector>=0.3"]
+postgres = ["psycopg[binary,pool]>=3.3.9", "pgvector>=0.3"]
 opensearch = ["opensearch-py>=2.6"]
 qdrant = ["qdrant-client>=1.10"]
 redis = ["redis>=5.0"]
