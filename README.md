@@ -104,3 +104,7 @@ make test               # unit tests, no network
 make up && make test-integration   # against docker compose services
 make lint
 ```
+
+## License
+
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
