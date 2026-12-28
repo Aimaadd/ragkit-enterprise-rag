@@ -33,12 +33,12 @@ jobs:
       RAGKIT_PG_DSN: postgresql://rag:dev@localhost:5432/rag
       RAGKIT_REDIS_URL: redis://localhost:6379/0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start backing services (same compose file as local development)
         run: |
           docker compose --profile opensearch --profile qdrant --profile kafka \
             up -d postgres redis opensearch qdrant redpanda
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           python-version: "3.12"
